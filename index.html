@@ -118,6 +118,15 @@ label.f{display:block;font-size:12.5px;color:var(--muted);margin-bottom:10px}
 .seg button.on{background:var(--coral);color:#fff}
 .ex{background:#fff;border-radius:16px;padding:12px;margin-bottom:10px}
 .ex-top{display:flex;gap:8px;align-items:center}
+.ex-pick{flex:1;padding:11px;border-radius:11px;border:1px solid var(--line);background:var(--bg);font-weight:600;min-width:0;min-height:44px;color:var(--ink)}
+.new-ex{background:var(--peach2);border-radius:12px;padding:10px;margin-top:8px}
+.new-ex input,.mgr-add input,.mgr-row input{width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:#fff;min-height:44px}
+.cat-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.cat-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:8px;background:var(--peach);color:var(--coral);margin-right:6px}
+.mgr-group{font-size:13px;font-weight:700;margin:14px 2px 6px;color:var(--muted)}
+.mgr-row{display:grid;grid-template-columns:minmax(0,1fr) 116px 36px;gap:6px;align-items:center;margin-bottom:6px}
+.mgr-row select,.mgr-add select{padding:10px 6px;border-radius:11px;border:1px solid var(--line);background:#fff;min-height:44px;color:var(--ink);width:100%}
+.mgr-add{background:#fff;border-radius:16px;padding:12px}
 .ex-top input{flex:1;padding:11px;border-radius:11px;border:1px solid var(--line);background:var(--bg);font-weight:600;min-width:0}
 .hint{font-size:12px;color:var(--muted);margin:6px 2px 0;min-height:0}
 .sets{width:100%;border-collapse:collapse;margin-top:8px}
@@ -238,19 +247,29 @@ const normEx = s => (s || '').trim().toLowerCase();
 const KEY = 'myworkout.v1';
 const DEF_SET = {name: 'Carolina', height: '', waterGoal: 2000, glass: 250};
 const srt = a => (a || []).slice().sort((x, y) => x.date.localeCompare(y.date));
+const CATS = ['Pernas', 'Glúteos', 'Braços', 'Ombros', 'Costas', 'Peito'];
 function migrate(d) {
   d = d || {};
-  return {
+  const o = {
     settings: Object.assign({}, DEF_SET, d.settings || {}),
-    gym: srt(d.gym), runs: srt(d.runs), events: srt(d.events), water: d.water || {}, bio: srt(d.bio)
+    gym: srt(d.gym), runs: srt(d.runs), events: srt(d.events), water: d.water || {}, bio: srt(d.bio),
+    exercises: (d.exercises || []).slice()
   };
+  // legacy: free-text names -> catalog entries
+  o.gym.forEach(g => (g.exercises || []).forEach(x => {
+    if (x.exId || !x.name) return;
+    let c = o.exercises.find(e => normEx(e.name) === normEx(x.name));
+    if (!c) { c = {id: uid(), name: x.name.trim(), cat: ''}; o.exercises.push(c); }
+    x.exId = c.id; delete x.name;
+  }));
+  return o;
 }
 let DB;
 try { DB = migrate(JSON.parse(localStorage.getItem(KEY))); } catch (e) { DB = migrate({}); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { toast('Não foi possível guardar neste dispositivo'); } }
 
 /* ---------- state ---------- */
-const S = {tab: 'home', calMonth: today().slice(0, 8) + '01', sel: today(), period: '4w', ex: null, exMetric: 'max', runMetric: 'dist', bioMetric: 'weight'};
+const S = {exCat: '', tab: 'home', calMonth: today().slice(0, 8) + '01', sel: today(), period: '4w', ex: null, exMetric: 'max', runMetric: 'dist', bioMetric: 'weight'};
 let pending = [], chartN = 0, draft = null;
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), 1800); }
@@ -284,10 +303,11 @@ function setStats(sets) {
   flush();
   return out.join(', ');
 }
+function gymCats(g) { return [...new Set(g.exercises.map(x => (exById(x.exId) || {}).cat).filter(Boolean))].sort((a, b) => CATS.indexOf(a) - CATS.indexOf(b)).join(', '); }
 function entryGym(g, wd) {
   const nEx = g.exercises.length, nSets = sum(g.exercises, e => e.sets.length);
   const times = g.start && g.end ? `${g.start}–${g.end}` : '';
-  return `<button class="entry" onclick="gymForm('${g.id}')"><div class="eic gym">${ic('dumb')}</div><div><div class="t">Ginásio ${times ? '<span class="s">· ' + times + '</span>' : ''}</div><div class="s">${wd ? dayLabel(g.date) + ' · ' : ''}${fmtDur(gymDur(g))} · ${nEx} exercício${nEx === 1 ? '' : 's'} · ${nSets} séries</div></div><span class="chev">${ic('right', 18)}</span></button>`;
+  return `<button class="entry" onclick="gymForm('${g.id}')"><div class="eic gym">${ic('dumb')}</div><div><div class="t">Ginásio ${times ? '<span class="s">· ' + times + '</span>' : ''}</div><div class="s">${wd ? dayLabel(g.date) + ' · ' : ''}${fmtDur(gymDur(g))} · ${gymCats(g) || nEx + ' exercício' + (nEx === 1 ? '' : 's')} · ${nSets} séries</div></div><span class="chev">${ic('right', 18)}</span></button>`;
 }
 function entryRun(r, wd) {
   const pace = r.distance ? r.duration / r.distance : null;
@@ -436,28 +456,29 @@ function addMenu() {
 }
 
 /* ---------- GYM FORM ---------- */
-function exNames() {
-  const c = {};
-  DB.gym.forEach(g => g.exercises.forEach(e => { const k = normEx(e.name); if (!k) return; c[k] = c[k] || {name: e.name.trim(), n: 0}; c[k].n++; }));
-  return Object.values(c).sort((a, b) => b.n - a.n).map(x => x.name);
+const exById = id => DB.exercises.find(e => e.id === id);
+function exSelectOptions(sel) {
+  const groups = [...CATS, ''].map(c => {
+    const items = DB.exercises.filter(e => (e.cat || '') === c).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+    return items.length ? `<optgroup label="${c || 'Sem categoria'}">${items.map(e => `<option value="${e.id}" ${e.id === sel ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  return `<option value="" ${!sel ? 'selected' : ''} disabled>Escolher exercício…</option>${groups}<option value="__new">+ Novo exercício…</option>`;
 }
-function lastFor(name, excludeId) {
-  const k = normEx(name); if (!k) return null;
+function lastFor(exId, excludeId) {
+  if (!exId) return null;
   const gs = DB.gym.filter(g => g.id !== excludeId).sort((a, b) => b.date.localeCompare(a.date));
-  for (const g of gs) { const e = g.exercises.find(e => normEx(e.name) === k); if (e) return {date: g.date, ex: e}; }
+  for (const g of gs) { const e = g.exercises.find(e => e.exId === exId); if (e) return {date: g.date, ex: e}; }
   return null;
 }
 function gymForm(id, date) {
   const e = id ? DB.gym.find(x => x.id === id) : null;
-  draft = e ? JSON.parse(JSON.stringify(e)) : {id: uid(), date: date || today(), start: '', end: '', notes: '', exercises: [{name: '', sets: [{reps: '', kg: ''}]}]};
-  draft._new = !e;
+  draft = e ? JSON.parse(JSON.stringify(e)) : {id: uid(), date: date || today(), start: '', end: '', notes: '', exercises: [{exId: '', sets: [{reps: '', kg: ''}]}]};
   openSheet(e ? 'Editar treino' : 'Treino de ginásio', `
     <label class="f">Data<input type="date" value="${draft.date}" oninput="draft.date=this.value"></label>
     <div class="row2"><label class="f">Hora de entrada<input type="time" value="${draft.start}" oninput="draft.start=this.value;updDur()"></label>
     <label class="f">Hora de saída<input type="time" value="${draft.end}" oninput="draft.end=this.value;updDur()"></label></div>
     <div class="durbox"><span class="s">Duração</span><b id="durOut">–</b></div>
     <div class="sec-title" style="margin-top:4px">Exercícios</div>
-    <datalist id="exList">${exNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div id="exWrap"></div>
     <button class="btn ghost block" onclick="addEx()">+ Adicionar exercício</button>
     <label class="f" style="margin-top:14px">Notas<textarea oninput="draft.notes=this.value" placeholder="Como correu o treino?">${esc(draft.notes)}</textarea></label>`,
@@ -468,8 +489,12 @@ function updDur() { const el = $('#durOut'); if (el) el.textContent = fmtDur(gym
 function renderEx() {
   $('#exWrap').innerHTML = draft.exercises.map((x, i) => `
     <div class="ex">
-      <div class="ex-top"><input list="exList" placeholder="Nome do exercício (ex.: Leg press)" value="${esc(x.name)}" oninput="draft.exercises[${i}].name=this.value" onchange="exHint(${i})">
+      <div class="ex-top"><select class="ex-pick" aria-label="Exercício" onchange="pickEx(${i},this.value)">${exSelectOptions(x.exId)}</select>
       <button class="xbtn" onclick="rmEx(${i})" aria-label="Remover exercício">${ic('trash', 17)}</button></div>
+      ${x._new ? `<div class="new-ex">
+        <input id="nn${i}" placeholder="Nome (ex.: Leg press)" value="${esc(x._nn || '')}" oninput="draft.exercises[${i}]._nn=this.value">
+        <div class="cat-chips">${CATS.map(c => `<button class="chip ${x._nc === c ? 'on' : ''}" onclick="draft.exercises[${i}]._nc='${c}';renderEx()">${c}</button>`).join('')}</div>
+        <div class="btn-row"><button class="btn light sm" onclick="pickEx(${i},'')">Cancelar</button><button class="btn sm" onclick="createEx(${i})">Criar exercício</button></div></div>` : ''}
       <div class="hint" id="hint${i}"></div>
       <table class="sets"><tr><th></th><th>Repetições</th><th>Carga (kg)</th><th></th></tr>
       ${x.sets.map((s, j) => `<tr><td class="no">${j + 1}</td>
@@ -483,18 +508,72 @@ function renderEx() {
 }
 function exHint(i) {
   const el = $('#hint' + i); if (!el) return;
-  const l = lastFor(draft.exercises[i].name, draft.id);
-  el.textContent = l ? `Última vez (${dayLabel(l.date)}): ${setStats(l.ex.sets)}` : '';
+  const x = draft.exercises[i], ex = exById(x.exId);
+  if (!ex) { el.innerHTML = ''; return; }
+  const l = lastFor(x.exId, draft.id);
+  el.innerHTML = `<span class="cat-tag">${ex.cat || 'Sem categoria'}</span>` + (l ? `Última vez (${dayLabel(l.date)}): ${setStats(l.ex.sets)}` : 'Primeira vez');
 }
-function addEx() { draft.exercises.push({name: '', sets: [{reps: '', kg: ''}]}); renderEx(); const ins = $('#exWrap').querySelectorAll('.ex-top input'); ins[ins.length - 1]?.focus(); }
+function pickEx(i, v) {
+  const x = draft.exercises[i];
+  if (v === '__new') { x._new = true; x.exId = ''; } else { x._new = false; x.exId = v; }
+  renderEx(); if (x._new) $('#nn' + i)?.focus();
+}
+function addCatalogEx(name, cat) {
+  name = (name || '').trim();
+  if (!name) { toast('Escreve o nome do exercício'); return null; }
+  if (!cat) { toast('Escolhe a categoria'); return null; }
+  let c = DB.exercises.find(e => normEx(e.name) === normEx(name));
+  if (c) { toast('Já existia – foi selecionado'); return c; }
+  c = {id: uid(), name, cat}; DB.exercises.push(c); save(); return c;
+}
+function createEx(i) {
+  const x = draft.exercises[i], c = addCatalogEx(x._nn, x._nc); if (!c) return;
+  x.exId = c.id; x._new = false; delete x._nn; delete x._nc; renderEx();
+}
+function addEx() { draft.exercises.push({exId: '', sets: [{reps: '', kg: ''}]}); renderEx(); }
 function rmEx(i) { draft.exercises.splice(i, 1); renderEx(); }
 function addSet(i) { const s = draft.exercises[i].sets, p = s[s.length - 1] || {reps: '', kg: ''}; s.push({reps: p.reps, kg: p.kg}); renderEx(); }
 function rmSet(i, j) { draft.exercises[i].sets.splice(j, 1); renderEx(); }
 function saveGym() {
   if (!draft.date) return toast('Indica a data');
+  if (draft.exercises.some(x => x._new && (x._nn || '').trim())) return toast('Cria o exercício novo ou cancela-o');
   const g = {id: draft.id, date: draft.date, start: draft.start, end: draft.end, notes: (draft.notes || '').trim(),
-    exercises: draft.exercises.filter(e => e.name.trim()).map(e => ({name: e.name.trim(), sets: e.sets.map(s => ({reps: num(s.reps), kg: num(s.kg)})).filter(s => s.reps != null || s.kg != null)}))};
+    exercises: draft.exercises.filter(e => e.exId).map(e => ({exId: e.exId, sets: e.sets.map(s => ({reps: num(s.reps), kg: num(s.kg)})).filter(s => s.reps != null || s.kg != null)}))};
   upsert('gym', g); closeSheet(); toast('Treino guardado'); render();
+}
+
+/* ---------- EXERCISE CATALOG ---------- */
+const exUses = id => sum(DB.gym, g => g.exercises.filter(x => x.exId === id).length);
+function exManager() {
+  window._mgrCat = window._mgrCat || '';
+  const groups = [...CATS, ''].map(c => {
+    const items = DB.exercises.filter(e => (e.cat || '') === c).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+    if (!items.length) return '';
+    return `<div class="mgr-group">${c || 'Sem categoria'}</div>` + items.map(e => `<div class="mgr-row">
+      <input value="${esc(e.name)}" aria-label="Nome" onchange="editEx('${e.id}','name',this.value)">
+      <select aria-label="Categoria" onchange="editEx('${e.id}','cat',this.value)"><option value="" ${!e.cat ? 'selected' : ''}>—</option>${CATS.map(k => `<option ${k === e.cat ? 'selected' : ''}>${k}</option>`).join('')}</select>
+      <button class="xbtn" aria-label="Apagar" onclick="delEx('${e.id}')">${ic('trash', 17)}</button></div>`).join('');
+  }).join('');
+  openSheet('Exercícios', `
+    <div class="mgr-add"><input id="mgrName" placeholder="Novo exercício (ex.: Hip thrust)">
+      <div class="cat-chips">${CATS.map(c => `<button class="chip ${window._mgrCat === c ? 'on' : ''}" onclick="window._mgrCat='${c}';this.parentNode.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b===this))">${c}</button>`).join('')}</div>
+      <button class="btn block sm" onclick="if(addCatalogEx($('#mgrName').value,window._mgrCat)){toast('Exercício criado');exManager()}">Adicionar</button></div>
+    ${groups || '<div class="empty">Ainda não tens exercícios configurados.</div>'}
+    <p class="setting-note" style="margin-top:12px">Mudar o nome ou a categoria atualiza todos os treinos onde o exercício foi usado.</p>`);
+}
+function editEx(id, field, v) {
+  const e = exById(id); if (!e) return;
+  v = v.trim();
+  if (field === 'name') {
+    if (!v) { toast('O nome não pode ficar vazio'); return exManager(); }
+    if (DB.exercises.some(x => x.id !== id && normEx(x.name) === normEx(v))) { toast('Já existe um exercício com esse nome'); return exManager(); }
+  }
+  e[field] = v; save(); toast('Guardado'); exManager(); render();
+}
+function delEx(id) {
+  const n = exUses(id);
+  if (n) return toast(`Usado em ${n} treino${n === 1 ? '' : 's'} – não pode ser apagado`);
+  confirmBox(`Apagar o exercício “${esc(exById(id).name)}”?`, 'Apagar', () => { DB.exercises = DB.exercises.filter(e => e.id !== id); save(); exManager(); });
 }
 
 /* ---------- RUN FORM ---------- */
@@ -668,14 +747,20 @@ function stats() {
   runs.forEach(r => { const i = idx(r.date); if (i >= 0) rV[i] += r.duration || 0; });
   const anyTime = gV.some(v => v) || rV.some(v => v);
 
+  // sets per muscle group
+  const catSets = CATS.map(c => sum(gym, g => sum(g.exercises.filter(x => (exById(x.exId) || {}).cat === c), x => x.sets.length)));
+  const anyCat = catSets.some(v => v);
+
   // exercise evolution
-  const names = exNames();
-  if (!S.ex || !names.some(n => normEx(n) === normEx(S.ex))) S.ex = names[0] || null;
+  const used = DB.exercises.filter(e => exUses(e.id));
+  const pool = used.filter(e => !S.exCat || e.cat === S.exCat);
+  if (!S.ex || !pool.some(e => e.id === S.ex)) S.ex = (pool[0] || {}).id || null;
+  const catChips = `<div class="chips">${['', ...CATS].filter(c => !c || used.some(e => e.cat === c)).map(c => `<button class="chip ${(S.exCat || '') === c ? 'on' : ''}" onclick="S.exCat='${c}';render()">${c || 'Todas'}</button>`).join('')}</div>`;
   let exCard = '<div class="empty">Regista exercícios nos treinos de ginásio para ver a evolução das cargas.</div>';
   if (S.ex) {
-    const k = normEx(S.ex);
-    const sess = DB.gym.filter(g => inRange(g, from, to)).map(g => ({date: g.date, ex: g.exercises.find(e => normEx(e.name) === k)})).filter(x => x.ex && x.ex.sets.length);
-    const allSess = DB.gym.map(g => ({date: g.date, ex: g.exercises.find(e => normEx(e.name) === k)})).filter(x => x.ex);
+    const k = S.ex;
+    const sess = DB.gym.filter(g => inRange(g, from, to)).map(g => ({date: g.date, ex: g.exercises.find(e => e.exId === k)})).filter(x => x.ex && x.ex.sets.length);
+    const allSess = DB.gym.map(g => ({date: g.date, ex: g.exercises.find(e => e.exId === k)})).filter(x => x.ex);
     const metric = {
       max: {l: 'Carga máx.', f: e => Math.max(...e.sets.map(s => s.kg ?? 0)), u: ' kg'},
       vol: {l: 'Volume', f: e => sum(e.sets, s => (s.reps || 0) * (s.kg || 0)), u: ' kg'},
@@ -684,10 +769,11 @@ function stats() {
     const M = metric[S.exMetric];
     let best = null;
     allSess.forEach(s => s.ex.sets.forEach(st => { if (st.kg != null && (!best || st.kg > best.kg)) best = {kg: st.kg, reps: st.reps, date: s.date}; }));
-    exCard = `
-      <select class="ex-select" onchange="S.ex=this.value;render()">${names.map(n => `<option ${normEx(n) === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    const opts = (S.exCat ? [S.exCat] : [...CATS, '']).map(c => { const it = pool.filter(e => (e.cat || '') === c).sort((a, b) => a.name.localeCompare(b.name, 'pt')); return it.length ? `<optgroup label="${c || 'Sem categoria'}">${it.map(e => `<option value="${e.id}" ${e.id === k ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+    exCard = `${catChips}
+      <select class="ex-select" onchange="S.ex=this.value;render()">${opts}</select>
       <div class="chips">${Object.entries(metric).map(([key, m]) => `<button class="chip ${S.exMetric === key ? 'on' : ''}" onclick="S.exMetric='${key}';render()">${m.l}</button>`).join('')}</div>
-      ${sess.length >= 1 ? chartHTML({type: 'line', labels: sess.map(s => dayLabel(s.date)), series: [{name: M.l, color: '#E8553A', values: sess.map(s => M.f(s.ex))}], fmt: v => fmtN(v, 1) + M.u, axis: v => fmtN(v, 0)}) : '<div class="empty">Sem sessões deste exercício no período.</div>'}
+      ${sess.length >= 1 ? chartHTML({type: 'line', labels: sess.map(s => dayLabel(s.date)), series: [{name: M.l, color: '#E8553A', values: sess.map(s => M.f(s.ex))}], fmt: v => fmtN(v, 1) + M.u, axis: v => fmtN(v, 1)}) : '<div class="empty">Sem sessões deste exercício no período.</div>'}
       ${S.exMetric === 'rm' ? '<p class="s" style="margin-top:6px">1RM estimado pela fórmula de Epley: carga × (1 + reps/30).</p>' : ''}
       ${best ? `<div class="pr">${ic('trophy', 18)}<span>Recorde: <b>${fmtN(best.kg)} kg</b>${best.reps ? ' × ' + best.reps : ''} · ${dayLabel(best.date)}</span></div>` : ''}
       <div class="hist">${sess.slice(-5).reverse().map(s => `<div><span>${dayLabel(s.date)}</span><span>${setStats(s.ex.sets)}</span></div>`).join('')}</div>`;
@@ -720,7 +806,10 @@ function stats() {
   <div class="card"><h4>Tempo de treino por ${unit === 'week' ? 'semana' : 'mês'}</h4>
     ${anyTime ? chartHTML({type: 'bar', labels: bs.map(b => b.label), tipLabels: bs.map(b => b.tip), series: [{name: 'Ginásio', color: '#E8553A', values: gV}, {name: 'Corrida', color: '#1F9E8F', values: rV}], fmt: v => fmtDur(v), tickBase: [15, 30, 60, 120, 180, 240, 360, 480, 600, 900, 1200], axis: v => v >= 60 && v % 60 === 0 ? v / 60 + 'h' : Math.round(v)}) : '<div class="empty">Sem treinos neste período.</div>'}
   </div>
-  <div class="sec-title">Exercícios</div>
+  <div class="card"><h4>Séries por grupo muscular</h4>
+    ${anyCat ? chartHTML({type: 'bar', labels: CATS, series: [{name: 'Séries', color: '#E8553A', values: catSets}], fmt: v => v + ' séries', axis: v => Math.round(v)}) : '<div class="empty">Sem exercícios categorizados neste período.</div>'}
+  </div>
+  <div class="sec-title">Exercícios <button class="link" onclick="exManager()">Gerir exercícios</button></div>
   <div class="card">${exCard}</div>
   <div class="sec-title">Corrida / Passadeira</div>
   <div class="card">
@@ -820,6 +909,7 @@ function settingsForm() {
     <label class="f">Tamanho do copo (ml)<input id="s_glass" type="number" inputmode="numeric" step="10" value="${s.glass}"></label></div>
     <button class="btn block" onclick="saveSettings()">Guardar definições</button>
     ${installEvt ? '<button class="btn ghost block" style="margin-top:10px" onclick="installApp()">Instalar app no dispositivo</button>' : ''}
+    <button class="btn light block" style="margin-top:10px" onclick="exManager()">Gerir exercícios (${DB.exercises.length})</button>
     <div class="sec-title">Os teus dados</div>
     <p class="setting-note">Tudo fica guardado apenas neste dispositivo e neste navegador, sem conta nem servidor. Faz uma cópia de segurança de vez em quando – e usa-a para passar os dados para outro dispositivo.</p>
     <div class="btn-row"><button class="btn light" onclick="exportData()">Exportar cópia</button><button class="btn light" onclick="importForm()">Importar cópia</button></div>
