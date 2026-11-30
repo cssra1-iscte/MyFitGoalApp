@@ -17,4 +17,13 @@ Abre o `index.html` num navegador. É um ficheiro único, sem dependências.
 
 Os dados ficam no `localStorage` do navegador. Em **Definições → Exportar cópia** podes fazer uma cópia de segurança ou passar os dados para outro dispositivo.
 
-Para usar no telemóvel, podes ativar o GitHub Pages neste repositório (Settings → Pages → branch `main`) e adicionar a página ao ecrã principal.
+## Instalar no telemóvel
+
+A app é uma PWA (manifest + service worker): instala-se a partir do GitHub Pages e depois funciona sem internet.
+
+1. Ativa o GitHub Pages: Settings → Pages → Deploy from a branch → `main` / root.
+2. No telemóvel, abre `https://cssra1-iscte.github.io/MyFitGoalApp/`.
+   - **Android (Chrome):** menu ⋮ → *Instalar app* (ou Definições da app → *Instalar app no dispositivo*).
+   - **iPhone (Safari):** botão Partilhar → *Adicionar ao ecrã principal*.
+
+Ao publicar uma nova versão, aumenta `VERSION` em `sw.js`.

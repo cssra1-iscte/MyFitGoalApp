@@ -6,8 +6,12 @@
 <meta name="theme-color" content="#FBF4F1">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="MyWorkout">
-<title>MyWorkout</title>
+<meta name="apple-mobile-web-app-title" content="MyFitGoal">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>MyFitGoal</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#FBF4F1;--card:#fff;--peach:#FDECE6;--peach2:#FFF3EE;--cream:#FFFAEE;--coral:#E8553A;--coral-l:#FF8A6B;--ink:#1F1B1A;--muted:#8F8582;--line:#F0E4DF;--run:#1F9E8F;--event:#7B6CF6;--water:#3D8FD6;--r:22px}
@@ -815,6 +819,7 @@ function settingsForm() {
     <div class="row2"><label class="f">Meta de água (ml/dia)<input id="s_goal" type="number" inputmode="numeric" step="50" value="${s.waterGoal}"></label>
     <label class="f">Tamanho do copo (ml)<input id="s_glass" type="number" inputmode="numeric" step="10" value="${s.glass}"></label></div>
     <button class="btn block" onclick="saveSettings()">Guardar definições</button>
+    ${installEvt ? '<button class="btn ghost block" style="margin-top:10px" onclick="installApp()">Instalar app no dispositivo</button>' : ''}
     <div class="sec-title">Os teus dados</div>
     <p class="setting-note">Tudo fica guardado apenas neste dispositivo e neste navegador, sem conta nem servidor. Faz uma cópia de segurança de vez em quando – e usa-a para passar os dados para outro dispositivo.</p>
     <div class="btn-row"><button class="btn light" onclick="exportData()">Exportar cópia</button><button class="btn light" onclick="importForm()">Importar cópia</button></div>
@@ -860,6 +865,16 @@ $('#importFile').addEventListener('change', e => {
   r.onload = () => { importText(r.result); e.target.value = ''; };
   r.readAsText(f);
 });
+
+/* ---------- PWA ---------- */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+function installApp() { if (!installEvt) return; installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; closeSheet(); }); }
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+// ask the browser not to evict local data
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
 render();
 </script>
