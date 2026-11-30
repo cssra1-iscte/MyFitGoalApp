@@ -176,9 +176,10 @@ label.f{display:block;font-size:12.5px;color:var(--muted);margin-bottom:10px}
 .metric{display:flex;align-items:center;gap:12px;padding:13px 8px;border-bottom:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;color:var(--ink)}
 .metric:last-child{border-bottom:0}
 .metric .mi{width:34px;color:#6E6461;flex:none;display:grid;place-items:center}
-.metric .v{margin-left:auto;font-size:19px;font-weight:600;color:var(--coral);white-space:nowrap}
-.metric .v small{font-size:12px;font-weight:500;margin-left:2px}
-.metric .d{font-size:11.5px;color:var(--muted);min-width:56px;text-align:right}
+.metric .vbox{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.metric .v{font-size:19px;font-weight:600;color:var(--coral);white-space:nowrap;font-variant-numeric:tabular-nums}
+.metric .v small{display:inline-block;width:24px;font-size:12px;font-weight:500;padding-left:3px;text-align:left}
+.metric .d{font-size:11.5px;color:var(--muted);white-space:nowrap;padding-right:24px}
 .metric.on{background:var(--peach);border-radius:12px}
 .empty{color:var(--muted);font-size:13.5px;text-align:center;padding:18px 8px}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%) translateY(20px);background:#1F1B1A;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:60}
@@ -698,7 +699,7 @@ function body() {
     const v = latest[b.k], p = prev[b.k];
     const d = v != null && p != null ? v - p : null;
     const ds = d == null ? '' : (Math.abs(d) < 1e-9 ? '= anterior' : (d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(d), b.dp));
-    return `<button class="metric ${S.bioMetric === b.k ? 'on' : ''}" onclick="S.bioMetric='${b.k}';render()"><span class="mi">${ic(b.icon, 24, 1.6)}</span><span>${b.l}</span><span class="v">${v != null ? fmtN(v, b.dp) : '–'}${v != null && b.u ? '<small>' + b.u + '</small>' : ''}</span><span class="d">${ds}</span></button>`;
+    return `<button class="metric ${S.bioMetric === b.k ? 'on' : ''}" onclick="S.bioMetric='${b.k}';render()"><span class="mi">${ic(b.icon, 24, 1.6)}</span><span>${b.l}</span><span class="vbox"><span class="v">${v != null ? fmtN(v, b.dp) : '–'}<small>${v != null && b.u ? b.u : ''}</small></span>${ds ? `<span class="d">${ds}</span>` : ''}</span></button>`;
   }).join('');
   const mb = BIO.find(b => b.k === S.bioMetric);
   const pts = list.filter(e => e[mb.k] != null);
